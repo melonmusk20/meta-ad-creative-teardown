@@ -89,11 +89,11 @@ flowchart LR
 
 **The n8n workflow**
 
-![n8n workflow canvas](screenshots/workflow-canvas.png)
+![n8n workflow canvas](workflow-canvas.png)
 
 **A successful run** (demo mode: 8 ads scraped, deduplicated to 3 unique creatives, each analysed by Gemini, then ranked and reported)
 
-![Successful workflow run](screenshots/workflow-run.png)
+![Successful workflow run](workflow-run.png)
 
 ## Ranking Model
 
