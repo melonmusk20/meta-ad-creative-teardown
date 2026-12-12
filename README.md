@@ -20,6 +20,7 @@
 - [Overview](#overview)
 - [Why Evidence, Not Vibes](#why-evidence-not-vibes)
 - [How It Works](#how-it-works)
+- [Screenshots](#screenshots)
 - [Ranking Model](#ranking-model)
 - [What Gemini Extracts](#what-gemini-extracts)
 - [Output](#output)
@@ -28,7 +29,6 @@
 - [Getting Started](#getting-started)
 - [Repository Structure](#repository-structure)
 - [Limitations](#limitations)
-- [Author](#author)
 
 ---
 
@@ -84,6 +84,16 @@ flowchart LR
 | 4 | Score & Rank | Combines evidence signals with the creative score |
 | 5 | Gemini: Strategist Readout | Writes the founder readout from the ranked data |
 | 6 | Build Report | Generates a print-ready HTML report |
+
+## Screenshots
+
+**The n8n workflow**
+
+![n8n workflow canvas](screenshots/workflow-canvas.png)
+
+**A successful run** (demo mode: 8 ads scraped, deduplicated to 3 unique creatives, each analysed by Gemini, then ranked and reported)
+
+![Successful workflow run](screenshots/workflow-run.png)
 
 ## Ranking Model
 
@@ -178,8 +188,11 @@ Built to run on free tiers without surprises:
 ```
 meta-ad-creative-teardown/
 ├── README.md
-└── workflow/
-    └── meta-ad-teardown.json   # n8n workflow (API keys removed)
+├── workflow/
+│   └── meta-ad-teardown.json   # n8n workflow (API keys removed)
+└── screenshots/
+    ├── workflow-canvas.png     # The n8n workflow
+    └── workflow-run.png        # A successful run
 ```
 
 ## Limitations
@@ -188,4 +201,3 @@ meta-ad-creative-teardown/
 - Ads under 7 days old are flagged because it is too early to judge them.
 - Creative media links on the Ad Library expire after a few days, so reports should be generated close to the analysis.
 - Creatives larger than about 15 MB are analysed from ad copy only.
-
