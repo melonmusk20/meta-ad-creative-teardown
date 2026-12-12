@@ -1,0 +1,556 @@
+{
+  "name": "MySivi – Meta Ad Library Teardown (Apify + Gemini)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "9e29396a-19cb-4de4-913f-94b79d0f3404",
+      "name": "Run Analysis",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1280,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c44a40ca-26a8-4aa0-99c6-b83692f0db94",
+              "name": "runMode",
+              "value": "demo",
+              "type": "string"
+            },
+            {
+              "id": "8bc9ed68-018c-4fa8-a687-134e5973ae2d",
+              "name": "apifyToken",
+              "value": "PASTE_YOUR_APIFY_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "2c8e71d9-5228-4c7e-aca2-3a52e7d5af87",
+              "name": "geminiApiKey",
+              "value": "PASTE_YOUR_GEMINI_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "d0b42c7d-2b1c-44fb-bfdf-24f27eaf1451",
+              "name": "geminiModel",
+              "value": "gemini-2.5-flash",
+              "type": "string"
+            },
+            {
+              "id": "8f405025-e5f8-49a1-a7c9-aeb48e26b398",
+              "name": "pauseSeconds",
+              "value": 8,
+              "type": "number"
+            },
+            {
+              "id": "c83cf8c7-fc54-463c-bcdd-aa3911334976",
+              "name": "adLibraryUrl",
+              "value": "https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=IN&is_targeted_country=false&media_type=all&q=%22MySivi%22&search_type=keyword_exact_phrase&sort_data[direction]=desc&sort_data[mode]=total_impressions",
+              "type": "string"
+            },
+            {
+              "id": "c1c7a577-1a0e-4ae2-b1d1-40f08d574666",
+              "name": "brandName",
+              "value": "MySivi",
+              "type": "string"
+            },
+            {
+              "id": "804c7733-bc22-4ef3-89b2-9cd159f6a430",
+              "name": "brandContext",
+              "value": "MySivi, an AI English-speaking tutor app (AI teacher Arya, 15+ Indian languages) whose audience is Indian learners who hesitate or feel judged when speaking English.",
+              "type": "string"
+            },
+            {
+              "id": "407cd267-d849-4ef5-bc14-65d1ca0001c2",
+              "name": "pageNameContains",
+              "value": "sivi",
+              "type": "string"
+            },
+            {
+              "id": "5a66058a-7478-45fb-af77-d4b8809aaa74",
+              "name": "apifyActor",
+              "value": "lagenuina_agency~meta-ad-library-scraper",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ed200e04-ac6f-4e6a-a3b8-67db9e664c7c",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1056,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Run Settings: picks safe limits for free Apify credits and the Gemini free tier =====\n// test  = check the pipes work            (5 scraped, 2 analysed  -> 3 Gemini calls)\n// demo  = live run on Loom / Google Meet  (8 scraped, 3 analysed  -> 4 Gemini calls, ~1 min)\n// final = the run for the PDF report      (20 scraped, 10 analysed -> 11 Gemini calls, ~3-4 min)\nconst cfg = $input.first().json;\nconst MODES = {\n  test:  { maxAdsToScrape: 5,  maxAdsToAnalyse: 2 },\n  demo:  { maxAdsToScrape: 8,  maxAdsToAnalyse: 3 },\n  final: { maxAdsToScrape: 20, maxAdsToAnalyse: 10 },\n};\nconst mode = String(cfg.runMode || 'test').toLowerCase().trim();\nif (!MODES[mode]) throw new Error(`runMode must be test, demo or final (got \"${cfg.runMode}\")`);\nfor (const k of ['apifyToken', 'geminiApiKey']) {\n  if (!cfg[k] || String(cfg[k]).startsWith('PASTE_')) throw new Error(`Paste your ${k} in the Config node first.`);\n}\n// Hard caps so a typo can never burn credits or the daily Gemini quota\nconst HARD = { maxAdsToScrape: 30, maxAdsToAnalyse: 12, maxApifyUsdPerRun: 0.02 };\nconst s = MODES[mode];\nconst pause = Math.min(Math.max(Number(cfg.pauseSeconds) || 8, 6), 30);\nreturn [{ json: {\n  ...cfg,\n  runMode: mode,\n  maxAdsToScrape: Math.min(s.maxAdsToScrape, HARD.maxAdsToScrape),\n  maxAdsToAnalyse: Math.min(s.maxAdsToAnalyse, HARD.maxAdsToAnalyse),\n  maxApifyUsdPerRun: HARD.maxApifyUsdPerRun,\n  pauseSeconds: pause,\n  geminiCallsThisRun: Math.min(s.maxAdsToAnalyse, HARD.maxAdsToAnalyse) + 1,\n} }];\n"
+      },
+      "id": "718d8787-d067-4d38-b28a-7f231a0726ba",
+      "name": "Run Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -848,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/{{ $('Run Settings').first().json.apifyActor }}/run-sync-get-dataset-items?timeout=280&maxItems={{ $('Run Settings').first().json.maxAdsToScrape }}&maxTotalChargeUsd={{ $('Run Settings').first().json.maxApifyUsdPerRun }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Run Settings').first().json.apifyToken }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ adLibraryUrls: [$('Run Settings').first().json.adLibraryUrl], startUrls: [{ url: $('Run Settings').first().json.adLibraryUrl }], maxAds: $('Run Settings').first().json.maxAdsToScrape, resultsLimit: $('Run Settings').first().json.maxAdsToScrape, activeStatus: 'active' }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "270d9e8b-85a6-4555-85b2-2a2654dc1bdd",
+      "name": "Scrape Ad Library (Apify)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -624,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Normalize, filter, group & dedupe raw Apify ads =====\nconst cfg = $('Run Settings').first().json;\nconst raw = $input.all().map(i => i.json).filter(a => a && typeof a === 'object' && !a.error);\n\nconst get = (o, ...paths) => {\n  for (const p of paths) {\n    const v = p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);\n    if (v !== undefined && v !== null && v !== '') return v;\n  }\n  return undefined;\n};\nconst clean = s => (typeof s === 'string' ? s.replace(/\\{\\{[^}]+\\}\\}/g, '').replace(/\\s+/g, ' ').trim() : '');\nconst toDate = v => {\n  if (v == null) return null;\n  if (typeof v === 'number') return new Date(v < 1e12 ? v * 1000 : v);\n  const d = new Date(v);\n  return isNaN(d) ? null : d;\n};\nconst now = Date.now();\n\nlet ads = raw.map((a, idx) => {\n  const s = a.snapshot || {};\n  const card = (s.cards && s.cards[0]) || {};\n  const video = (s.videos && s.videos[0]) || {};\n  const image = (s.images && s.images[0]) || {};\n  const id = String(get(a, 'ad_archive_id', 'adArchiveID', 'adArchiveId', 'id') || `row${idx}`);\n  const start = toDate(get(a, 'start_date', 'startDate', 'start_date_iso', 'startDateFormatted'));\n  const videoUrl = get(a, 'video_urls.0') || get(video, 'video_sd_url', 'videoSdUrl', 'video_hd_url', 'videoHdUrl') || get(card, 'video_sd_url', 'videoSdUrl', 'video_hd_url', 'videoHdUrl');\n  const imageUrl = get(a, 'image_urls.0', 'video_preview_image_urls.0') || get(image, 'original_image_url', 'originalImageUrl', 'resized_image_url', 'resizedImageUrl') || get(card, 'original_image_url', 'originalImageUrl', 'resized_image_url') || get(video, 'video_preview_image_url', 'videoPreviewImageUrl');\n  const platforms = get(a, 'publisher_platform', 'publisherPlatform') || [];\n  return {\n    ad_id: id,\n    library_url: get(a, 'ad_library_url') || `https://www.facebook.com/ads/library/?id=${id}`,\n    page_name: get(a, 'page_name', 'pageName', 'snapshot.page_name', 'snapshot.pageName') || '',\n    impression_rank: idx + 1, // URL is sorted by total impressions (desc); keep scrape order\n    start_date: start ? start.toISOString().slice(0, 10) : null,\n    days_running: start ? Math.max(1, Math.round((now - start.getTime()) / 86400000)) : null,\n    versions: Number(get(a, 'collation_count', 'collationCount', 'ads_count') || 1),\n    collation_id: String(get(a, 'collation_id', 'collationID', 'collationId') || id),\n    platforms: Array.isArray(platforms) ? platforms : [platforms],\n    format: String(get(a, 'display_format', 'snapshot.display_format', 'snapshot.displayFormat') || (videoUrl ? 'VIDEO' : 'IMAGE')).toUpperCase(),\n    primary_text: clean(get(a, 'ad_text', 'snapshot.body.text') || get(card, 'body')),\n    headline: clean(get(a, 'title', 'snapshot.title') || get(card, 'title')),\n    link_description: clean(get(a, 'snapshot.link_description', 'snapshot.linkDescription') || get(card, 'link_description', 'linkDescription')),\n    cta_button: get(a, 'cta_text', 'snapshot.cta_text', 'snapshot.ctaText') || get(card, 'cta_text', 'ctaText') || '',\n    landing_url: get(a, 'link_url', 'snapshot.link_url', 'snapshot.linkUrl') || get(card, 'link_url', 'linkUrl') || '',\n    media_type: videoUrl ? 'video' : (imageUrl ? 'image' : 'none'),\n    media_url: videoUrl || imageUrl || '',\n    thumbnail_url: get(video, 'video_preview_image_url', 'videoPreviewImageUrl') || imageUrl || '',\n  };\n});\n\n// Keyword search can return other advertisers that merely mention the brand\nconst pageFilter = String(cfg.pageNameContains || '').toLowerCase().trim();\nconst beforeFilter = ads.length;\nif (pageFilter) ads = ads.filter(a => a.page_name.toLowerCase().includes(pageFilter));\n\n// One row per creative: Meta groups duplicates of the same creative under collation_id;\n// fall back to identical copy + media so we don't analyse (and pay for) the same ad twice.\nconst groups = new Map();\nfor (const a of ads) {\n  const key = a.collation_id !== a.ad_id ? `c:${a.collation_id}` : `t:${a.primary_text.slice(0, 120)}|${a.media_url.split('?')[0]}`;\n  const g = groups.get(key);\n  if (!g) { groups.set(key, { ...a, duplicate_ids: [a.ad_id] }); continue; }\n  g.duplicate_ids.push(a.ad_id);\n  g.impression_rank = Math.min(g.impression_rank, a.impression_rank);\n  g.days_running = Math.max(g.days_running || 0, a.days_running || 0);\n  g.versions = Math.max(g.versions, a.versions);\n  g.platforms = [...new Set([...g.platforms, ...a.platforms])];\n}\nconst unique = [...groups.values()]\n  .map(g => ({ ...g, versions: Math.max(g.versions, g.duplicate_ids.length) }))\n  .sort((x, y) => x.impression_rank - y.impression_rank)\n  .slice(0, Number(cfg.maxAdsToAnalyse) || 12);\n\nif (!unique.length) throw new Error(`No ads left after filtering (scraped ${beforeFilter}). Check the Ad Library URL, Apify token or pageNameContains.`);\nreturn unique.map((a, i) => ({ json: { ...a, analysis_order: i + 1, scraped_total: beforeFilter } }));\n"
+      },
+      "id": "12a11a54-1af7-4185-9353-367bffaecee3",
+      "name": "Normalize & Dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -400,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "62ac2dd0-0596-4c5a-ae0f-7d39ff95e891",
+      "name": "Loop Over Ads",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -176,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.media_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "072ead4d-c490-47ee-a848-825b1b170c1b",
+      "name": "Download Creative",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        48,
+        560
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Build the Gemini request: the creative itself (video/image) + ad copy =====\nconst ad = $('Loop Over Ads').first().json;\nconst cfg = $('Run Settings').first().json;\nconst MAX_INLINE = 15 * 1024 * 1024; // Gemini inline limit is ~20 MB per request\n\nlet mediaPart = null, mediaNote = 'No creative file available; analyse from ad copy only.';\nconst bin = $input.first().binary && $input.first().binary.data;\nif (bin) {\n  try {\n    const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n    let mime = (bin.mimeType || '').split(';')[0];\n    if (!/^(video|image)\\//.test(mime)) mime = ad.media_type === 'video' ? 'video/mp4' : 'image/jpeg';\n    if (buf.length <= MAX_INLINE) {\n      mediaPart = { inline_data: { mime_type: mime, data: buf.toString('base64') } };\n      mediaNote = `The attached ${ad.media_type} IS the ad creative. Watch/inspect it fully.`;\n    } else mediaNote = `Creative too large (${Math.round(buf.length / 1048576)} MB) to attach; analyse from ad copy only.`;\n  } catch (e) { mediaNote = 'Creative could not be read; analyse from ad copy only.'; }\n}\n\nconst prompt = `You are a senior performance-marketing creative strategist for ${cfg.brandContext}\n\nDeconstruct ONE Meta ad into hook, body and CTA. ${mediaNote}\n\nAD DATA (from the Meta Ad Library)\n- Format: ${ad.format} | Platforms: ${ad.platforms.join(', ') || 'n/a'}\n- Running since: ${ad.start_date || 'unknown'} (${ad.days_running ?? '?'} days)\n- Primary text (caption): \"\"\"${ad.primary_text || '(none)'}\"\"\"\n- Headline: \"\"\"${ad.headline || '(none)'}\"\"\"\n- Link description: \"\"\"${ad.link_description || '(none)'}\"\"\"\n- CTA button: ${ad.cta_button || '(none)'} | Landing URL: ${ad.landing_url || '(none)'}\n\nDEFINITIONS (follow strictly)\n- HOOK = what stops the scroll. For video: the first ~3 seconds (spoken words, on-screen text, and what is shown). For image: the dominant text/visual. Separately note the COPY HOOK = the first line of the caption (what shows before \"See more\").\n- BODY = the persuasion after the hook: problem, demo, proof, benefits, objection handling.\n- CTA = both the in-creative call to action (spoken or on-screen) and the button. Note the offer and any urgency.\n\nRULES\n- Quote words exactly as spoken/written in the original language (Hindi/Hinglish/etc.), and give an English translation.\n- Do not invent anything. If something is absent, say \"none\". If you could not see the creative, set media_analyzed=false.\n- Scores are 1-10 against these anchors: 3 = generic, could be any app; 6 = clear and relevant; 9 = specific, emotionally sharp, impossible to scroll past for this audience.\n- Be concrete and brief: every \"why\" is one sentence pointing at a specific element of this ad.`;\n\nconst schema = {\n  type: 'OBJECT',\n  properties: {\n    media_analyzed: { type: 'BOOLEAN' },\n    language: { type: 'STRING' },\n    creative_style: { type: 'STRING', enum: ['UGC talking head', 'Skit / roleplay', 'Screen recording / app demo', 'Testimonial', 'Animation / motion graphics', 'Static image', 'Carousel', 'Other'] },\n    hook: { type: 'OBJECT', properties: {\n      text_original: { type: 'STRING' }, text_english: { type: 'STRING' },\n      visual: { type: 'STRING' },\n      copy_hook: { type: 'STRING' },\n      type: { type: 'STRING', enum: ['Pain point', 'Fear of judgement', 'Question', 'Bold claim', 'Curiosity gap', 'Relatable scenario', 'Transformation', 'Social proof', 'Offer / price', 'Demo first'] },\n      strength: { type: 'INTEGER' }, why: { type: 'STRING' } },\n      required: ['text_original', 'text_english', 'visual', 'copy_hook', 'type', 'strength', 'why'] },\n    body: { type: 'OBJECT', properties: {\n      summary: { type: 'STRING' }, pain_point: { type: 'STRING' },\n      proof_elements: { type: 'ARRAY', items: { type: 'STRING' } },\n      benefits: { type: 'ARRAY', items: { type: 'STRING' } },\n      strength: { type: 'INTEGER' }, why: { type: 'STRING' } },\n      required: ['summary', 'pain_point', 'proof_elements', 'benefits', 'strength', 'why'] },\n    cta: { type: 'OBJECT', properties: {\n      in_creative: { type: 'STRING' }, button: { type: 'STRING' }, offer: { type: 'STRING' },\n      urgency: { type: 'BOOLEAN' }, strength: { type: 'INTEGER' }, why: { type: 'STRING' } },\n      required: ['in_creative', 'button', 'offer', 'urgency', 'strength', 'why'] },\n    target_persona: { type: 'STRING' },\n    hook_body_cta_coherence: { type: 'INTEGER' },\n    one_line_takeaway: { type: 'STRING' },\n  },\n  required: ['media_analyzed', 'language', 'creative_style', 'hook', 'body', 'cta', 'target_persona', 'hook_body_cta_coherence', 'one_line_takeaway'],\n};\n\nconst parts = mediaPart ? [mediaPart, { text: prompt }] : [{ text: prompt }];\nreturn [{ json: { geminiBody: { contents: [{ role: 'user', parts }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema } } } }];\n"
+      },
+      "id": "95beadc7-4c5a-4ae7-8d8d-6c103ef27fbb",
+      "name": "Build Gemini Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Run Settings').first().json.geminiModel }}:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $('Run Settings').first().json.geminiApiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiBody) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "1cfdf565-5674-4e40-8653-b6afa661964e",
+      "name": "Gemini: Analyse Ad",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        560
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Parse Gemini's structured output and merge it with the ad =====\nconst ad = $('Loop Over Ads').first().json;\nconst res = $input.first().json;\nlet analysis, error = null;\ntry {\n  const text = res.candidates[0].content.parts.map(p => p.text || '').join('');\n  analysis = JSON.parse(text.replace(/```json|```/g, '').trim());\n} catch (e) {\n  error = (typeof res.error === 'string' ? res.error : res.error && res.error.message) || (res.candidates && res.candidates[0] && res.candidates[0].finishReason) || 'Could not parse model output';\n  analysis = null;\n}\nreturn [{ json: { ...ad, analysis, analysis_error: error } }];\n"
+      },
+      "id": "7b5a624f-1c1c-4060-acaf-15457946619c",
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Run Settings').first().json.pauseSeconds }}"
+      },
+      "id": "80535c11-edcc-440d-90e4-0d28498905e0",
+      "name": "Free-tier Pause",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        928,
+        560
+      ],
+      "webhookId": "d0fe5075-1d84-47a7-bd97-3acad426d7bf"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Rank ads: market evidence first, creative opinion second =====\n// Meta hides spend/impressions for commercial ads in India, so we use what advertisers REVEAL by their behaviour:\n//  - impression rank: the Ad Library URL is sorted by total impressions (Meta's own ordering)\n//  - longevity: losing ads get switched off within days; ads still running after weeks are paying back\n//  - scale: the same creative duplicated into many ad versions = the team is pushing budget behind it\n// The LLM's creative score is only a tie-breaker (15%) - it is an opinion, the others are evidence.\nconst W = { impression: 0.30, longevity: 0.30, scale: 0.20, creative: 0.15, reach: 0.05 };\nconst ads = $input.all().map(i => i.json);\nconst n = ads.length;\nconst norm = (v, min, max) => (max === min ? 0.5 : (v - min) / (max - min));\nconst logDays = ads.map(a => Math.log1p(a.days_running || 0));\nconst logVer = ads.map(a => Math.log1p(a.versions || 1));\nconst maxRank = Math.max(...ads.map(a => a.impression_rank));\nconst minRank = Math.min(...ads.map(a => a.impression_rank));\n\nconst scored = ads.map((a, i) => {\n  const an = a.analysis;\n  const creative = an ? (an.hook.strength * 0.4 + an.body.strength * 0.2 + an.cta.strength * 0.2 + an.hook_body_cta_coherence * 0.2) / 10 : 0.5;\n  const s = {\n    impression: 1 - norm(a.impression_rank, minRank, maxRank),\n    longevity: norm(logDays[i], Math.min(...logDays), Math.max(...logDays)),\n    scale: norm(logVer[i], Math.min(...logVer), Math.max(...logVer)),\n    creative,\n    reach: Math.min((a.platforms || []).length / 4, 1),\n  };\n  const total = Object.keys(W).reduce((t, k) => t + W[k] * s[k], 0);\n  const flags = [];\n  if ((a.days_running || 0) < 7) flags.push('New (<7 days) - too early to call a winner');\n  if (an && !an.media_analyzed) flags.push('Creative not viewed - copy-only analysis');\n  if (a.analysis_error) flags.push('Analysis failed: ' + a.analysis_error);\n  return { ...a, signals: Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Math.round(v * 100)])), score: Math.round(total * 100), flags };\n}).sort((x, y) => y.score - x.score).map((a, i) => ({ ...a, final_rank: i + 1 }));\n\nconst cfg = $('Run Settings').first().json;\nconst brief = scored.slice(0, Math.min(5, n)).map(a => ({\n  rank: a.final_rank, score: a.score, signals: a.signals, days_running: a.days_running, versions: a.versions,\n  impression_rank: a.impression_rank, format: a.format,\n  style: a.analysis?.creative_style, hook: a.analysis?.hook, body: a.analysis?.body?.summary,\n  pain_point: a.analysis?.body?.pain_point, cta: a.analysis?.cta, persona: a.analysis?.target_persona,\n}));\nconst others = scored.slice(5).map(a => ({ rank: a.final_rank, hook_type: a.analysis?.hook?.type, style: a.analysis?.creative_style, score: a.score }));\n\nconst prompt = `You are the head of growth at ${cfg.brandContext}\nBelow are this brand's currently running Meta ads, already ranked by a score built mostly from market evidence (impression rank, days running, number of duplicated versions) and only 15% from creative judgement.\n\nTOP ADS: ${JSON.stringify(brief)}\nREST (summary): ${JSON.stringify(others)}\n\nWrite a sharp, specific readout for the founders. No generic marketing advice: every point must reference a concrete element (a quoted hook, a style, a number) from the data above.`;\n\nconst schema = { type: 'OBJECT', properties: {\n  winner_why: { type: 'ARRAY', items: { type: 'STRING' } },\n  winner_weaknesses: { type: 'ARRAY', items: { type: 'STRING' } },\n  patterns_in_top_ads: { type: 'ARRAY', items: { type: 'STRING' } },\n  patterns_in_weak_ads: { type: 'ARRAY', items: { type: 'STRING' } },\n  next_tests: { type: 'ARRAY', items: { type: 'OBJECT', properties: { hypothesis: { type: 'STRING' }, test: { type: 'STRING' } }, required: ['hypothesis', 'test'] } },\n  one_line_verdict: { type: 'STRING' } },\n  required: ['winner_why', 'winner_weaknesses', 'patterns_in_top_ads', 'patterns_in_weak_ads', 'next_tests', 'one_line_verdict'] };\n\nreturn [{ json: { ranked: scored, weights: W, strategistBody: { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4, responseMimeType: 'application/json', responseSchema: schema } } } }];\n"
+      },
+      "id": "a5214605-e344-4b76-a615-a79698dc8d9a",
+      "name": "Score & Rank",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/{{ $('Run Settings').first().json.geminiModel }}:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $('Run Settings').first().json.geminiApiKey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.strategistBody) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "358b542e-497d-4922-8dea-5f5a492c108d",
+      "name": "Gemini: Strategist Readout",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        272,
+        272
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== Build the PDF-ready HTML report (open it and Print -> Save as PDF) =====\nconst { ranked, weights } = $('Score & Rank').first().json;\nconst cfg = $('Run Settings').first().json;\nlet strat = null;\ntry { strat = JSON.parse($input.first().json.candidates[0].content.parts.map(p => p.text || '').join('')); } catch (e) {}\n\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst li = arr => (arr || []).map(x => `<li>${esc(x)}</li>`).join('');\nconst bar = v => `<span class=\"bar\"><i style=\"width:${v}%\"></i></span>${v}`;\nconst w = ranked[0];\nconst wa = w.analysis || {};\nconst date = new Date().toISOString().slice(0, 10);\n\nconst adCard = a => {\n  const an = a.analysis;\n  return `<section class=\"ad ${a.final_rank === 1 ? 'win' : ''}\">\n  <div class=\"adhead\"><b>#${a.final_rank}</b> &nbsp;Score ${a.score}/100 &nbsp;·&nbsp; ${esc(a.format)} · ${esc(an?.creative_style || '')} · ${esc(an?.language || '')}\n  &nbsp;·&nbsp; ${a.days_running ?? '?'} days live · ${a.versions} version(s) · impression rank ${a.impression_rank}\n  &nbsp;·&nbsp; <a href=\"${esc(a.library_url)}\">Ad Library ↗</a></div>\n  ${a.flags.length ? `<div class=\"flag\">${a.flags.map(esc).join(' · ')}</div>` : ''}\n  ${an ? `<table class=\"hbc\">\n   <tr><th>Hook<br><small>${esc(an.hook.type)} · ${an.hook.strength}/10</small></th><td><q>${esc(an.hook.text_original)}</q>${an.hook.text_english && an.hook.text_english !== an.hook.text_original ? `<br><small>EN: ${esc(an.hook.text_english)}</small>` : ''}<br><small>Visual: ${esc(an.hook.visual)} · Copy hook: “${esc(an.hook.copy_hook)}”</small><br><small class=\"why\">${esc(an.hook.why)}</small></td></tr>\n   <tr><th>Body<br><small>${an.body.strength}/10</small></th><td>${esc(an.body.summary)}<br><small>Pain: ${esc(an.body.pain_point)} · Proof: ${esc((an.body.proof_elements || []).join(', ') || 'none')}</small><br><small class=\"why\">${esc(an.body.why)}</small></td></tr>\n   <tr><th>CTA<br><small>${an.cta.strength}/10</small></th><td>${esc(an.cta.in_creative)} <small>· Button: ${esc(an.cta.button || a.cta_button)} · Offer: ${esc(an.cta.offer)}${an.cta.urgency ? ' · urgency' : ''}</small><br><small class=\"why\">${esc(an.cta.why)}</small></td></tr>\n  </table><p class=\"take\">→ ${esc(an.one_line_takeaway)}</p>` : '<p class=\"flag\">No analysis available for this ad.</p>'}\n </section>`;\n};\n\nconst html = `<!doctype html><html><head><meta charset=\"utf-8\"><title>${esc(cfg.brandName)} – Meta Ads Teardown</title>\n<style>\n @page{size:A4;margin:14mm}\n body{font:11px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1b1b1b;max-width:900px;margin:auto;padding:16px}\n h1{font-size:22px;margin:0}h2{font-size:15px;margin:22px 0 8px;border-bottom:2px solid #1b1b1b;padding-bottom:3px}\n .sub{color:#555;margin:2px 0 14px}a{color:#1a5fb4}\n .winner{border:2px solid #0a7d3b;background:#f2fbf5;border-radius:8px;padding:12px 14px}\n table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:5px 7px;vertical-align:top;text-align:left}\n th{background:#f5f5f5;width:92px}.rank th{width:auto}\n .ad{border:1px solid #ccc;border-radius:6px;padding:9px;margin:10px 0;page-break-inside:avoid}.ad.win{border:2px solid #0a7d3b}\n .adhead{margin-bottom:6px}.flag{color:#a15c00;font-size:10px;margin:2px 0 6px}.why{color:#555;font-style:italic}.take{margin:6px 0 0;font-weight:600}\n .bar{display:inline-block;width:46px;height:6px;background:#eee;margin-right:4px;vertical-align:middle}.bar i{display:block;height:100%;background:#1a5fb4}\n small{color:#444}q{font-weight:600}\n</style></head><body>\n<h1>${esc(cfg.brandName)}: Running Meta Ads Teardown</h1>\n<div class=\"sub\">Source: Meta Ad Library (active ads, India, sorted by total impressions) · ${ranked.length} unique creatives analysed of ${ranked[0].scraped_total} scraped · Generated ${date} with n8n + Apify + Gemini</div>\n\n<h2>The best ad</h2>\n<div class=\"winner\">\n <b>#1 · Score ${w.score}/100</b> · ${esc(w.format)} · ${esc(wa.creative_style || '')} · live ${w.days_running ?? '?'} days · ${w.versions} versions · impression rank ${w.impression_rank} · <a href=\"${esc(w.library_url)}\">View ad ↗</a><br>\n <b>Hook:</b> <q>${esc(wa.hook?.text_original)}</q> ${wa.hook?.text_english && wa.hook.text_english !== wa.hook.text_original ? `<small>(${esc(wa.hook.text_english)})</small>` : ''}<br>\n <b>Body:</b> ${esc(wa.body?.summary)}<br><b>CTA:</b> ${esc(wa.cta?.in_creative)} · button “${esc(wa.cta?.button || w.cta_button)}”\n ${strat ? `<p><b>${esc(strat.one_line_verdict)}</b></p><b>Why it wins</b><ul>${li(strat.winner_why)}</ul><b>Where it is weak</b><ul>${li(strat.winner_weaknesses)}</ul>` : ''}\n</div>\n\n<h2>How \"best\" is decided</h2>\n<p>Meta does not publish spend or impressions for commercial ads in India, so asking an LLM \"which ad is best\" only returns an opinion. Instead the ranking uses what the advertiser's own behaviour reveals: <b>impression rank</b> (the Ad Library sorts by total impressions), <b>longevity</b> (losing ads are switched off within days, so ads still live after weeks are paying back) and <b>scale</b> (a creative duplicated into many versions is getting budget). Gemini's creative score is only a tie-breaker.</p>\n<table class=\"rank\"><tr><th>Signal</th>${Object.entries(weights).map(([k, v]) => `<th>${k} (${Math.round(v * 100)}%)</th>`).join('')}</tr></table>\n\n<h2>Leaderboard</h2>\n<table class=\"rank\"><tr><th>#</th><th>Score</th><th>Impression</th><th>Longevity</th><th>Scale</th><th>Creative</th><th>Hook type</th><th>Style</th><th>Days</th><th>Versions</th></tr>\n${ranked.map(a => `<tr><td>${a.final_rank}</td><td><b>${a.score}</b></td><td>${bar(a.signals.impression)}</td><td>${bar(a.signals.longevity)}</td><td>${bar(a.signals.scale)}</td><td>${bar(a.signals.creative)}</td><td>${esc(a.analysis?.hook?.type || '-')}</td><td>${esc(a.analysis?.creative_style || '-')}</td><td>${a.days_running ?? '-'}</td><td>${a.versions}</td></tr>`).join('')}\n</table>\n\n${strat ? `<h2>Patterns</h2><b>What the top ads share</b><ul>${li(strat.patterns_in_top_ads)}</ul><b>What the weak ads do</b><ul>${li(strat.patterns_in_weak_ads)}</ul>\n<h2>Next creative tests</h2><table><tr><th>Hypothesis</th><th>Test</th></tr>${(strat.next_tests || []).map(t => `<tr><td>${esc(t.hypothesis)}</td><td>${esc(t.test)}</td></tr>`).join('')}</table>` : ''}\n\n<h2>Every ad: hook, body, CTA</h2>\n${ranked.map(adCard).join('')}\n<p class=\"sub\">Limitations: impression rank and longevity are proxies, not spend. Ads under 7 days old are flagged. Creative links on the Ad Library expire after a few days.</p>\n</body></html>`;\n\nreturn [{\n  json: { best_ad: { rank: 1, score: w.score, ad_id: w.ad_id, library_url: w.library_url, hook: wa.hook, cta: wa.cta }, strategy: strat, ranked },\n  binary: { report: { data: Buffer.from(html).toString('base64'), mimeType: 'text/html', fileName: `${cfg.brandName}_meta_ads_report_${date}.html`, fileExtension: 'html' } },\n}];\n"
+      },
+      "id": "43137bfd-908c-4ed2-ad34-79ade89336bb",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 0. Settings (only edit Config)\nPaste your **apifyToken** and **geminiApiKey**, then pick **runMode**:\n- `test` = 2 ads, 3 Gemini calls\n- `demo` = 3 ads, ~1 min (for Loom / Meet)\n- `final` = 10 ads, for the PDF\n\nHard caps: max 30 scraped, 12 analysed, $0.02 Apify per run. Gemini pause between ads keeps us under the free-tier per-minute limit.",
+        "height": 300,
+        "width": 560,
+        "color": 7
+      },
+      "id": "cc2a395a-011d-4c54-a108-3038c15268d4",
+      "name": "Note 81e2a0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1328,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Scrape\nApify reads the Ad Library URL exactly as given (active ads, India, sorted by **total impressions**). Scrape order = Meta's impression ranking.",
+        "height": 200,
+        "width": 300,
+        "color": 4
+      },
+      "id": "d60e5cd4-7c04-47d6-900e-d5b665607161",
+      "name": "Note 2e14fc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Clean\nHandles both actor output styles, drops other pages that just mention the brand, merges duplicates of one creative so each is analysed (and paid for) once.",
+        "height": 200,
+        "width": 330,
+        "color": 5
+      },
+      "id": "31406eea-2be8-4fa9-802b-ff0cc064a4f7",
+      "name": "Note ddc6c1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Watch every ad\nDownloads the real video/image and sends it to Gemini, so the hook is the **first 3 seconds of the video**, not just the caption. Schema-enforced JSON. Pause between ads = free-tier safe.",
+        "height": 140,
+        "width": 900,
+        "color": 6
+      },
+      "id": "4c22f3e9-0dd7-44f5-80c0-7fee4729613c",
+      "name": "Note 72ae67",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        32,
+        752
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Pick the winner with evidence, not vibes\nImpression rank 30% · Longevity 30% · Scale (duplicated versions) 20% · Gemini creative score 15% · Platforms 5%.\nGemini then writes the founder readout. Output: HTML report (Print → PDF) + JSON.",
+        "height": 220,
+        "width": 700,
+        "color": 3
+      },
+      "id": "57faadfc-ef40-4e4a-ba0c-65f13118897c",
+      "name": "Note c59dca",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Run Analysis": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Run Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Settings": {
+      "main": [
+        [
+          {
+            "node": "Scrape Ad Library (Apify)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Ad Library (Apify)": {
+      "main": [
+        [
+          {
+            "node": "Normalize & Dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize & Dedupe": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Ads": {
+      "main": [
+        [
+          {
+            "node": "Score & Rank",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download Creative",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Creative": {
+      "main": [
+        [
+          {
+            "node": "Build Gemini Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Gemini Request": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Analyse Ad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Analyse Ad": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis": {
+      "main": [
+        [
+          {
+            "node": "Free-tier Pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free-tier Pause": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Ads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score & Rank": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Strategist Readout",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Strategist Readout": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "nodeGroups": [],
+  "tags": []
+}
